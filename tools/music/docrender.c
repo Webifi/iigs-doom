@@ -7,7 +7,9 @@
  * channel (bit 4 of the control byte is flipped), the alarm one-shot
  * pass of ceil(130560 / fc) + 1 samples plus 0.8 of wake latency, all
  * register writes of a wake at its sample. Prints the wakes and register
- * writes. Output: 16-bit stereo at 26320 Hz, MAME's level (sum / 8) x GAIN. */
+ * writes. Output: 16-bit stereo at 26320 Hz, MAME's level (sum / 8) x GAIN.
+ * It uses linear levels: the player writes the registers that sound like
+ * them on an IIgs (tools/docvolume.py). */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,7 +33,7 @@ typedef struct {
 } Osc;
 static int ramp = 0;
 /* DOCR_VOLTAB: 256 floats, the heard gain of each DOC register. Unset, the
- * register is the gain (MAME, a linear board). DOCR_PARTS prints each
+ * level is the gain, as the player intends. DOCR_PARTS prints each
  * descriptor's RMS on that same scale. */
 static float voltab[256];
 static int use_law = 0;

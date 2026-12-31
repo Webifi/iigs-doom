@@ -42,7 +42,7 @@ its peak in the bank before this scaling: 1 for the loudest sounds of Doom,
 0.15 for the pick up sound. So the balance of the sounds is the balance of the
 DMX lumps.
 
-SFXVOL.INC holds the two tables of docVolume (src/iigs/s_sound65.s). With
+SFXVOL.INC holds the volume tables of src/iigs/s_sound65.s. With
 the volume vol (0-120) and the separation sep (the pan, 254 - sep on the
 left and sep on the right), docVolume makes W = vol * K / 256, where K =
 65536 * level / FULL_DIV is the word of the sound in sfxK. W stops at
@@ -50,6 +50,9 @@ panCap[sep] = 65535 / the larger of sep and 254 - sep. The registers are
 W * (254 - sep) / 256 (left) and W * sep / 256 (right). The larger one is 255
 at most, and the two sides keep their ratio when W stops. FULL_DIV makes the
 register 255 for a close sound of level 1 at the middle (sep 127).
+These are linear levels. docRegister gives the DOC register that sounds like
+each of them on an IIgs, and musRegister does the same for the music
+(tools/docvolume.py).
 
 The resampler overshoots at a sharp attack: the treble lift and the low pass
 ring, and some samples reach 1.28 times full scale. limiter() lowers the gain
@@ -93,6 +96,9 @@ import re
 import struct
 import sys
 
+import docvolume
+import musbank
+
 WIDTHS = (0, 2, 4, 6, 8)
 SR = 894886 / 34                        # DOC scan rate, 32 oscillators
 SHARE = 0.90
@@ -113,6 +119,7 @@ MUSIC_PAGES = {}                        # map: the DOC pages of its song, at the
 POOL = 64                               # pages for the sounds that come by need
 MAPS = 9
 MAP_ORDER = (1, 2, 3, 9, 4, 5, 6, 7, 8) # E1M9 comes from E1M3 and goes to E1M4
+MUS_ATT_MAX = 51                        # the largest shift in musAtt (src/iigs/s_sound65.s)
 MTF_MULTI = 16                          # a thing of multiplayer games only
 
 # Sounds unused by the game; A_PlayerScream starts only pldeth.
@@ -599,8 +606,9 @@ def sfx_names(path):
 
 
 def write_law(path, names, level):
-    """Write the tables of docVolume (src/iigs/s_sound65.s): sfxK for each
-    sound, panCap for each separation 0-254."""
+    """Write the volume tables of src/iigs/s_sound65.s: sfxK for each sound,
+    panCap for each separation 0-254, docRegister for each linear level 0-255,
+    musRegister for each music level with the shift of the music volume."""
     text = ['; Made by tools/sndbank.py: the tables of docVolume. sfxK: one word for each sound in the',
             f'; order of sfxenum_t, 65536 * level / {FULL_DIV}. panCap: one word for each separation 0 to 254,',
             f'; {PAN_TOP} / the larger of sep and 254 - sep.',
@@ -611,6 +619,18 @@ def write_law(path, names, level):
     text.append('panCap:')
     for sep in range(255):
         text.append(f'              .word   {PAN_TOP // max(sep, 254 - sep):<4d}             ; sep {sep}')
+
+    def rows(name, values):
+        text.append(name + ':')
+        for i in range(0, len(values), 16):
+            text.append('              .byte   ' + ', '.join(map(str, values[i:i + 16])))
+
+    text.append('; docRegister: the DOC register that sounds like the linear level 0 to 255.')
+    rows('docRegister', [0] + [docvolume.register_for(v / 255) for v in range(1, 256)])
+    text += [f'; musRegister: the DOC register for level i, i / 8 octaves below register {musbank.VMAX}.',
+             '; 0 where the converter (tools/musbank.py vol_of) counts the level as silence.']
+    rows('musRegister', [docvolume.register_for(docvolume.LEVEL[musbank.VMAX] * 2 ** (-i / 8))
+                         if musbank.vol_of(i) else 0 for i in range(128 + MUS_ATT_MAX)])
     open(path, 'w').write('\n'.join(text) + '\n')
 
 

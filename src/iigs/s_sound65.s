@@ -712,7 +712,9 @@ docStop:      jsr     .kbank docMute
 ;;; W * sep / 256. W stops at panCap[sep], so the larger side is 255 at most
 ;;; and the two sides keep their ratio (no clamp for each side). The loudest
 ;;; sounds have K = 1111: a close sound at sep 127 gets 255 on both. The
-;;; products fit 16 bits, and there is no division.
+;;; products fit 16 bits, and there is no division. An IIgs plays low volume
+;;; registers much quieter than their value, so far and quiet sounds would be
+;;; lost: docRegister gives the register for each of the two levels.
 docVolume:    lda     abs:.near CHANSFX,x
               asl     a
               tay
@@ -721,35 +723,41 @@ docVolume:    lda     abs:.near CHANSFX,x
               sta     dp:.tiny MA
               stx     dp:.tiny MB
               jsl     long:umul16           ; vol * K
-              lda     dp:.tiny (MR+1)       ; W: the bits 8-23
-              sta     dp:.tiny (_Dp+4)
               lda     .near SS_SEP
+              tay
               asl     a
               tax
-              lda     .near panCap,x
-              cmp     dp:.tiny (_Dp+4)
-              bcs     1$
-              sta     dp:.tiny (_Dp+4)      ; W stops here
-1$:           ldx     dp:.tiny (_Dp+4)
-              lda     .near SS_SEP          ; right = W * sep / 256
-              jsl     long:IIGS_MulLo16
-              and     ##0xff00
+              lda     dp:.tiny (MR+1)       ; W: the bits 8-23
+              cmp     .near panCap,x
+              bcc     1$
+              lda     .near panCap,x        ; W stops here
+1$:           sta     dp:.tiny (_Dp+4)
+              tax
+              tya
+              jsl     long:IIGS_MulLo16     ; W * sep
               sta     dp:.tiny (_Dp+6)
-              lda     ##254                 ; left = W * (254 - sep) / 256
-              sec
-              sbc     .near SS_SEP
-              ldx     dp:.tiny (_Dp+4)
-              jsl     long:IIGS_MulLo16
+              lda     dp:.tiny (_Dp+4)      ; W * (254 - sep) = W * 256 - 2 W - W * sep
               xba
-              and     ##0x00ff
-              ora     dp:.tiny (_Dp+6)
+              and     ##0xff00
+              sec
+              sbc     dp:.tiny (_Dp+4)
+              sec
+              sbc     dp:.tiny (_Dp+4)
+              sec
+              sbc     dp:.tiny (_Dp+6)
+              xba
+              sep     #0x10
+              tax                           ; left, the high byte of the product
+              lda     .near docRegister,x
               sta     dp:.tiny _Dp
+              ldx     dp:.tiny (_Dp+7)      ; right
+              lda     .near docRegister,x
+              sta     dp:.tiny (_Dp+1)
+              rep     #0x10
               lda     .near SS_C
-              clc
-              adc     ##DOC_VOLUME
+              ora     ##DOC_VOLUME
               jsl     long:IIGS_DocWrite2
               rts
-              .space  5                     ; the routines after it keep their places
 
 ;;; pair: _Dp[0-1] = the low byte of C in both bytes.
 pair:         and     ##0x00ff
@@ -1310,8 +1318,9 @@ sfxPriority:  .byte   0, 64, 64, 64, 64, 118, 64, 64      ; none pistol shotgn s
               .byte   70, 70, 70, 70, 32, 120, 120, 120   ; podth3 bgdth1 bgdth2 sgtdth brsdth posact bgact dmact
               .byte   78, 60, 64, 60, 60                  ; noway barexp punch tink getpow
 
-;;; The tables of docVolume: sfxK (one word for each sound, in the order of
-;;; sfxenum_t) and panCap (one word for each separation 0 to 254).
+;;; Volume tables: sfxK (one word for each sound, in the order of
+;;; sfxenum_t), panCap (one word for each separation 0 to 254), docRegister (the
+;;; register for each linear level) and musRegister (the same for the music).
 ;;; tools/sndbank.py makes them with the sound bank. The linker script puts
 ;;; them after the last near data, so no other data moves.
               .section sfxvol, rodata
@@ -1346,8 +1355,7 @@ snd_MusicVolume: .word 12             ; leave headroom for the sound effects
 ;;; The attenuation (1/8 octave) of music volume 0-15: DMX limits each
 ;;; channel to 8 x the volume (tools/musbank.py music_atten); 255: off.
 musAtt:       .byte   255, 51, 45, 39, 32, 26, 21, 16, 13, 9, 7, 4, 1, 0, 0, 0
-;;; VMAX x 256 x 2^(-j/8), VMAX = 192 (tools/musbank.py).
-mant:         .word   49152, 45073, 41332, 37901, 34756, 31871, 29226, 26800
+              .space  16                    ; the code after it keeps its place
 ;;; The alarm frequency (resolution 0) for n tics: a pass is 130560 / FC
 ;;; samples (tools/musbank.py alarm_fc).
 alarmLo:      .byte   0, 182, 91, 231, 174, 139, 116, 99, 87, 77, 69, 63, 58, 53, 50, 46
@@ -1634,44 +1642,20 @@ musRevol:     php
               plp
               rts
 
-;;; setVolume: MB_VSCALE[i] = VMAX 2^-((i + C) / 8), i = 0-127, rounded
-;;; (vol_of of tools/musbank.py gives the same). 16-bit A, X, Y.
-setVolume:    sta     long:(MUSBUF+MB_T0)   ; k = i + C
+;;; setVolume: MB_VSCALE[i] = musRegister[i + C], i = 0-127. C = 0-51, the
+;;; attenuation from musAtt. 16-bit A, X, Y.
+setVolume:    tay
               ldx     ##0
-1$:           lda     long:(MUSBUF+MB_T0)
-              lsr     a
-              lsr     a
-              lsr     a
-              cmp     ##16
-              bcs     4$
-              tay                           ; the shift
-              lda     long:(MUSBUF+MB_T0)
-              and     ##7
-              asl     a
-              phx
-              tax
-              lda     long:mant,x
-              plx
-2$:           dey
-              bmi     3$
-              lsr     a
-              bra     2$
-3$:           clc
-              adc     ##128
-              xba
-              and     ##0x00ff
-              bra     5$
-4$:           lda     ##0
-5$:           sep     #0x20
+              sep     #0x20
+1$:           lda     .near musRegister,y
               sta     long:(MUSBUF+MB_VSCALE),x
-              rep     #0x20
-              lda     long:(MUSBUF+MB_T0)
-              inc     a
-              sta     long:(MUSBUF+MB_T0)
+              iny
               inx
               cpx     ##128
               bcc     1$
+              rep     #0x20
               rts
+              .space  55                    ; the routines after it keep their places
 
 ;;; Called by S_Start before loadPlan, with A/X/Y16. A changed map releases
 ;;; the old song unless MB_READY marks a preloaded/retained image. musWillPlay

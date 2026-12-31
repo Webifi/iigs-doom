@@ -97,8 +97,9 @@ def doc_fc(hz):
 
 
 def vol_of(level):
-    """The DOC volume of a level index (1/8 octave) at full music volume,
-    as the player's table (src/iigs/s_sound65.s setVolume) makes it."""
+    """Linear level of a level index (1/8 octave) at full music volume, VMAX
+    for index 0. On an IIgs the player writes the DOC register that sounds
+    like it (musRegister, tools/sndbank.py)."""
     k = level
     if (k >> 3) >= 16:
         return 0

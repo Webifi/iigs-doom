@@ -162,9 +162,9 @@ $(WADOUT)/sounds.bin: $(WAD) tools/sndbank.py src/iigs/offsets.inc $(WADOUT)/mus
 	mkdir -p $(WADOUT)
 	$(PYTHON) tools/sndbank.py $(WAD) src/iigs/offsets.inc $@ $(WADOUT)/music.bin
 
-# The tables of docVolume (the level of each sound, the limit of the pan),
-# from the same levels as the bank.
-$(BUILD)/gen/sfxvol.inc: $(WAD) tools/sndbank.py src/iigs/offsets.inc
+# Volume tables of the game: the level of each sound, from the same levels as
+# the bank, the limit of the pan, and the DOC registers for linear levels.
+$(BUILD)/gen/sfxvol.inc: $(WAD) tools/sndbank.py tools/docvolume.py tools/musbank.py src/iigs/offsets.inc
 	mkdir -p $(BUILD)/gen
 	$(PYTHON) tools/sndbank.py $(WAD) src/iigs/offsets.inc - --law $@
 

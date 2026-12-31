@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Normalize DOC song units offline using the player's existing volume ladder.
+"""Normalize DOC song units offline using the player's level ladder.
 
 _plan chooses one gain for the song, capped by TARGET_DB and the sample
 headroom of every sounding group. Each group gets one level-index shift
-and sample scale: its loudest note moves to index 0 (DOC register VMAX),
+and sample scale: its loudest note moves to index 0 (level VMAX),
 while relative commands and release tails retain the same index shift.
 Shared waveform pages must receive a consistent scale.
 
@@ -12,10 +12,8 @@ table agree on that value. Using register 255 would require changing the
 player's ladder as well as the units. _PARKED_DB suppresses repeated tiny
 gain adjustments caused by sample quantization once peaks are at index 0.
 
-EFF is a fitted WVREF diode-response model used for diagnostic comparisons.
-It approximates nonlinear attenuation at low register values; it is not a
-calibration for every IIgs board. Gain planning uses the linear sample *
-register product and does not replace the player's master-volume control.
+Levels are linear here: the player writes the DOC register that sounds like
+each one on an IIgs (tools/docvolume.py).
 """
 import json
 import math
@@ -27,10 +25,6 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(_HERE, '..'))
 import musbank
 
-# Diagnostic Shockley fit: 5 V full scale, saturation current in amps,
-# emission coefficient, thermal voltage in volts, and resistance in ohms.
-VFS = 5.0
-_IS, _N, _VT, _R = 2.5e-9, 1.75, 0.02585, 1000.0
 # Notes within this many dB of a group's peak are the body the gain is
 # fitted to. A tail sits on a coarser rung and must not pull the scale.
 BODY_DB = float(os.environ.get('MUSKNEE_BODY', '6'))
@@ -40,32 +34,11 @@ TARGET_DB = float(os.environ.get('MUSLOUD_TARGET_DB', '16.34'))
 HEAD_MAX = 43264       # music.inc: MB_PLANS ($AE00) - MB_IMAGE ($0500)
 PAGE_MAX = {'D_INTRO': 200, 'D_INTER': 200, 'D_VICTOR': 200}
 VMAX = 192             # musbank.vol_of(0); the loudest rung the player writes
-SAFE_REG = 96          # knee-spread report only; the pass parks on VMAX
+SAFE_REG = 96          # the report counts notes at this level or above as body
 # A song already on the ceiling can still show a fraction of a decibel of
 # room because a full-scale byte landed on 126 instead of 127. That is not
 # another pass.
 _PARKED_DB = 0.15
-
-
-def _wvref(vout):
-    if vout <= 0.0:
-        return 0.0
-    lo, hi = 0.0, vout
-    for _ in range(80):
-        mid = (lo + hi) / 2.0
-        if mid + _N * _VT * math.log(mid / _R / _IS + 1.0) > vout:
-            hi = mid
-        else:
-            lo = mid
-    return lo
-
-
-def eff_table(vfs=VFS):
-    """Equivalent linear register values, 0..255, under the fitted diode model."""
-    return [256.0 * _wvref(vfs * v / 256.0) / vfs for v in range(256)]
-
-
-EFF = eff_table()
 
 
 def ladder():
@@ -408,7 +381,6 @@ def apply_image(img, name='song'):
     ei = 0
     lin_errs = []
     body_lin = []
-    body_atts = []
     body_landed = []
     n_cut = 0
 
@@ -426,7 +398,6 @@ def apply_image(img, name='song'):
         root = uf.find(d)
         if reg >= body_line[root] and (shift[root] > 0 or new_reg >= SAFE_REG):
             body_lin.append(err)
-            body_atts.append(20.0 * math.log10(EFF[new_reg] / new_reg))
             body_landed.append(new_reg)
         return False
 
@@ -566,7 +537,6 @@ def apply_image(img, name='song'):
 
     abs_lin = sorted(abs(e) for e in lin_errs)
     abs_body = sorted(abs(e) for e in body_lin)
-    atts = sorted(body_atts)
     info = {
         'name': name,
         'pages': 255 - low,
@@ -590,9 +560,6 @@ def apply_image(img, name='song'):
         'body_lin_worst_db': abs_body[-1] if abs_body else 0.0,
         'body_n': len(body_landed),
         'body_min_reg': min(body_landed) if body_landed else 0,
-        'body_att_lo': atts[0] if atts else 0.0,
-        'body_att_hi': atts[-1] if atts else 0.0,
-        'body_att_spread': (atts[-1] - atts[0]) if atts else 0.0,
         'n_short': 1 if short_db > 0.05 else 0,
         'parts': parts,
         'noise': noise,
@@ -660,65 +627,6 @@ def old_regs(img):
     return _stream_regs(u['stream']), u
 
 
-def slider_rows(parked_reg):
-    """What each music-volume step does to a note parked on `parked_reg`.
-
-    setVolume adds musAtt[volume] to the level index and writes the
-    exponential register. Volumes 13-15 are the bake (C=0). A lower step
-    is exact on a linear board and walks a hard-knee board back down the
-    diode. No remap is installed: a remap that undoes the diode would
-    change the boards this music already sounds right on.
-    """
-    mus_att = [255, 51, 45, 39, 32, 26, 21, 16, 13, 9, 7, 4, 1, 0, 0, 0]
-    # Index of the parked register, and of a full-scale voice.
-    park_i = next(i for i, r in RUNGS if r == parked_reg)
-    rows = []
-    for mv in range(16):
-        c = mus_att[mv]
-        for base_name, base_i in (('body', park_i), ('full', 0)):
-            if c >= 255 or (base_i + c) >= 128:
-                rows.append((mv, base_name, c, 0, 0.0, None, None))
-                continue
-            reg = musbank.vol_of(base_i + c)
-            full = musbank.vol_of(base_i)
-            lin_db = 20.0 * math.log10(reg / full) if reg and full else None
-            knee_db = 20.0 * math.log10(EFF[reg] / EFF[full]) if reg and full else None
-            rows.append((mv, base_name, c, reg, EFF[reg], lin_db, knee_db))
-    return rows
-
-
-def sfx_curve():
-    """DOC registers distance and separation produce today.
-
-    s_sound65.s: close (dist <= 160) writes snd*8. Farther,
-    snd*8*(1200-dist)/1040, silent past 1200. docVolume then applies
-    left = vol*(254-sep)/127, right = vol*sep/127. sep is 128 +/- up to 96.
-    snd_SfxVolume defaults to 15, so a close centered sound is register 120.
-
-    A sample scale that preserved the linear fade could multiply every
-    register by k only until the loud pan side hits 255. That k is about
-    1.22 (1.7 dB) at volume 15, which does not carry the quiet side over
-    the knee. Anything larger clips the loud side and changes the stereo
-    image on a normal board. The fade is left as it is.
-    """
-    swing = 96
-    rows = []
-    for snd in (15, 12, 8, 4, 1):
-        full = snd * 8
-        for dist in (0, 160, 400, 600, 800, 853, 900, 1000, 1100, 1199):
-            if dist <= 160:
-                vol = full
-            else:
-                units = max(0, 1200 - dist)
-                vol = int(full * units / 1040)
-            center = int(vol * 126 / 127)
-            quiet = int(vol * (128 - swing) / 127)
-            loud = min(255, int(vol * (128 + swing) / 127))
-            rows.append((snd, dist, center, quiet, loud,
-                         round(EFF[center], 2), round(EFF[quiet], 2), round(EFF[loud], 2)))
-    return rows
-
-
 def _songs(path):
     if os.path.isdir(path):
         names = sorted(f for f in os.listdir(path) if f.endswith('.mus'))
@@ -728,20 +636,6 @@ def _songs(path):
 
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else 'analyze'
-    if cmd == 'law':
-        for v in range(256):
-            print('%.6f' % EFF[v])
-        return 0
-    if cmd == 'slider':
-        parked = int(argv[2]) if len(argv) > 2 else SAFE_REG
-        for row in slider_rows(parked):
-            print('\t'.join('' if x is None else ('%.3f' % x if isinstance(x, float) else str(x))
-                            for x in row))
-        return 0
-    if cmd == 'sfx':
-        for row in sfx_curve():
-            print('\t'.join(str(x) for x in row))
-        return 0
     root = argv[2]
     write = cmd == 'apply'
     summary = []
@@ -757,7 +651,7 @@ def main(argv):
         print('%s  gain %+.2f dB  ceiling %+.2f  under +16.3 dB cap %.2f  '
               'pages %d/%d  head %d -> %d  stream %d -> %d  '
               'peak reg %d  sample %d  body reg %d  '
-              'ladder |err| med %.2f worst %.2f  knee %.2f dB (%.1f..%.1f)  '
+              'ladder |err| med %.2f worst %.2f  '
               'deepest sample cut %.1f' % (
                   name, info['song_gain_db'], info['ceil_db'], info['short_db'],
                   info['pages'], info['page_budget'],
@@ -765,7 +659,6 @@ def main(argv):
                   info['stream_before'], info['stream_after'],
                   info['max_reg'], info['max_sample'], info['body_min_reg'],
                   info['body_lin_median_db'], info['body_lin_worst_db'],
-                  info['body_att_spread'], info['body_att_lo'], info['body_att_hi'],
                   info['worst_noise_db']))
         if info['pages'] > info['page_budget']:
             raise SystemExit('%s over the page budget' % name)
