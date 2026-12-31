@@ -955,7 +955,8 @@ grayMap:      jsr     .kbank recArg
               bcc     4$
               rts
 
-;;; levelFlats: GSFLATn supplies the map's flat colors (tools/gsview.py).
+              .extern R_PlaneLumps
+;;; GSFLATn has the map's colors followed by the lump number of each flat.
 ;;; FLATCM[cm * 32 + f] = fullcolormap[cm * 256 + color[f]].
 ;;; The sector flat numbers come from tools/wadtool.py; no map: no work.
 levelFlats:   lda     .near (VL_NAME+6)
@@ -972,13 +973,8 @@ levelFlats:   lda     .near (VL_NAME+6)
               lda     ##.word2 VL_NAME
               sta     dp:.tiny (_Dp+2)
               jsl     long:W_GetNumForName
-              pha
-              jsl     long:W_LumpLength
+              jsl     long:R_PlaneLumps     ; _Dp points to colors, A = flat count
               sta     .near VL_N
-              pla
-              jsl     long:W_GetLumpByNum
-              sta     dp:.tiny _Dp
-              stx     dp:.tiny (_Dp+2)
               stz     .near VL_K            ; each flat
 1$:           ldy     .near VL_K
               lda     [.tiny _Dp],y         ; its color: Y = cm * 256 + color,
@@ -1004,6 +1000,7 @@ levelFlats:   lda     .near (VL_NAME+6)
               cmp     .near VL_N
               bcc     1$
               rts
+              .space  10                    ; keep later code at its cache slots
 
 ;;; pairsArg: _Dp[0-3] = the pairs of the palette record X:C.
 pairsArg:     clc

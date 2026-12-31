@@ -61,6 +61,7 @@ BS_F:         .space  2               ; the first column not solid (only grows
 BS_TO:        .space  2
 BS_SEGX:      .space  2               ; the seg * 2
 BS_SEGEND:    .space  2               ; the end of the segs * 2
+              .public BS_CM
 BS_CM:        .space  2               ; the plane colormap of the sector
 BS_XP:        .space  4               ; viewSide: the view from the node
 BS_YP:        .space  4

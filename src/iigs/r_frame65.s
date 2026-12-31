@@ -46,7 +46,7 @@ MULT0         .equ    iigs_mulT + 510 ; T[0] of src/iigs/mul.inc
               .extern R_DrawColumnSprite, R_WallLight, R_GetTexture, R_SpriteColorMap
               .extern W_GetLumpByNum, W_TryGetLumpByNum, Z_ChangeTagToCache
               .extern finesineapprox, finecosineapprox, FixedMul, FixedReciprocal
-              .extern IIGS_MulLo16, _Mul32, viewbottom, SPR_BOTINIT, SPR_BOTTEST, R_WallFrame
+              .extern IIGS_MulLo16, _Mul32, viewbottom, SPR_BOTINIT, SPR_BOTTEST, R_PlaneStart, R_PlanePrepare, R_PlaneFinish
               .extern LT_I, SMAP, PGT, automapmode, message_on, iigs_shrcmapB
               .extern iigs_textShown, settingsFile
 #if defined IIGS_PHASES
@@ -177,15 +177,15 @@ R_RenderPlayerView:
               lda     ##.word2 openings
               sta     .near (lastopening+2)
               stz     .near num_vissprite   ; R_ClearSprites
-              jsl     long:R_WallFrame      ; the pointers of the walk
+              jsl     long:R_PlaneStart     ; reset the plane lists and call R_WallFrame
               PHASE   3
               lda     .near numnodes        ; R_RenderBSPNode(numnodes - 1)
               dec     a
               jsl     long:R_RenderBSPNode
-              jsl     long:R_FreeSkyPatch
+              jsl     long:R_PlanePrepare   ; mark the ends of the wall lists
               PHASE   4
               jsr     .kbank drawMasked
-              rtl
+              jmp     long:R_PlaneFinish    ; leave opaque posts untouched
 
 ;;; drawMasked: R_DrawMasked: the sprites back to front, the masked mid
 ;;; textures of the drawsegs (last first), the player sprites.
@@ -1178,7 +1178,7 @@ MW_CMP        .equ    BSPDP+56        ; the colormap page of the records
 MW_CONT       .equ    BSPDP+57        ; bit 7: the post before in the column made
                                       ;   the last record of its list (K_TEXC)
 MW_STEP       .equ    _Dp+4           ; the step
-FSTEP_TABLE   .equ    MM_FSTEP        ; the steps of the scales below 1.0
+FSTEP_TABLE   .equ    MM_FSTEP        ; scales below 0.5
                                       ;   (IIGS_InitFstep of src/iigs/m_recip65.s)
 
 ;;; MWROW01: C = H(b) - s2 * b for Y = 2b (b <= 255); mwPost adds s2 * b
@@ -1404,15 +1404,21 @@ mwCol:        lda     .near FR_X            ; x <= x2
               sta     dp:.tiny MW_CMP
               rep     #0x20
 43$:
-              lda     .near (spryscale+2)   ; the step: FSTEP_TABLE[scale] when
-              bne     5$                    ;   the high word is 0 (as texCol of
-              lda     .near spryscale       ;   src/iigs/r_seg65.s), else
+              lda     .near (spryscale+2)   ; below 1.0 use the same tables
+              bne     5$                    ;   as texCol of r_seg65.s, else
+              lda     .near spryscale
               asl     a                     ;   FixedReciprocal(spryscale) >>
               tax                           ;   COLEXTRABITS
               bcs     41$
               lda     long:FSTEP_TABLE,x
               bra     6$
-41$:          lda     long:(FSTEP_TABLE+0x10000),x
+41$:          lda     long:MM_RECIP,x        ; scale >= $8000: already normalized
+              lsr     a
+              lsr     a
+              lsr     a
+              lsr     a
+              lsr     a
+              lsr     a                     ; floor((2^31 - 1) / scale) >> 6
               bra     6$
 5$:           lda     .near spryscale
               ldx     .near (spryscale+2)

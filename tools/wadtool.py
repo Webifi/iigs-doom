@@ -772,7 +772,28 @@ def main():
         wad.set('WIMAP0', raw_scaled(wad.get('WIMAP0'), 240, 160))
         wad.set('STBAR', raw_crop(wad.get('STBAR'), 240, 32))
 
+    # Keep each 64x64 flat once. The level store shares it between maps.
+    planes = {}
+    if args.flat_span and args.store:
+        for names in flat_lists.values():
+            for name in names:
+                planes[name] = wad.get(name)
+                if len(planes[name]) != 4096:
+                    sys.exit(f'{name}: expected a 64x64 flat')
     remove_unused(wad, args.flat_span, args.layout, args.keep_demos)
+    if planes:
+        # Number these after removing unused lumps. FLOOR4_8 also belongs
+        # to the intermission set, which the loader places separately.
+        first = len(wad.lumps)
+        numbers = {}
+        for i, (name, data) in enumerate(sorted(planes.items())):
+            numbers[name] = first + i
+            wad.add(f'GSPL{i:03}', data)
+        for m, names in flat_lists.items():
+            # The original colors, then a word per flat in the same order.
+            key = f'GSFLAT{m}'
+            ids = b''.join(struct.pack('<H', numbers[name]) for name in names)
+            wad.set(key, wad.get(key) + ids)
     for name, data in maps.grids.items():
         wad.add(name, data)
     if args.store:
@@ -791,6 +812,11 @@ def save_store(wad, path, store_path, srcdir, music=None):
     for m in levelset.MAPS:
         sets.append(ls.level(m))
         walls.append(ls.patches(m))
+    # Keep frequently used flats in the resident WAD on disk 1.
+    # This saves level memory and avoids copies on the map disks.
+    common = {i for i, name in enumerate(names)
+              if name.startswith('GSPL') and sum(i in s for s in sets) >= 8}
+    sets = [[i for i in s if i not in common] for s in sets]
     sets.append([names.index(n) for n in levelimg.TITLE_GROUP])
     walls.append(set())
     sets.append([i for i, n in enumerate(names)

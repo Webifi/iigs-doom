@@ -40,7 +40,7 @@
               .extern I_MenuPalette, I_MenuPaletteBack, message_on
               .extern uiOpen, J13Toggle, j13Enabled
               .extern changeSolid, solidOn, changeGrates, grateMode, wallOptionText
-              .extern uiSolid, uiGrates
+              .extern uiSolid, uiGrates, uiPlanes, planeOn, changePlanes
               .public menuNum
 
 PL            .equ    _g_player
@@ -569,6 +569,7 @@ itemRoutine:
               .word   .word0 changeGamma
               .word   .word0 sfxVolume
               .word   .word0 changeSolid
+              .word   .word0 changePlanes
               .word   .word0 changeGrates
               .word   .word0 musicVolume
               .word   .word0 changeTwIrq
@@ -578,7 +579,7 @@ itemRoutine:
               .word   .word0 changeMouseMove
               .word   .word0 controls
               .word   .word0 changeJ13
-              .space  12                    ; Keep later entries fixed; menuDraw is in j13cold.
+              .space  10                    ; Keep later entries fixed; menuDraw is in j13cold.
 
 ;;; ---------------------------------------------------------------------------
 ;;; void M_Init(void): the main menu, no message; the lumps of the patches
@@ -2463,15 +2464,7 @@ bmDone:       lda     long:VW_BENCH
 4$:           lda     ##.word0 txBTw
 41$:          ldx     ##.word2 txBZip
               jsr     .kbank bmStr
-5$:           lda     long:VW_BKHZ          ; (kHz + 5) / 10: x.xx MHz
-              clc
-              adc     ##5
-              sta     dp:.tiny _Dp
-              stz     dp:.tiny (_Dp+2)
-              lda     ##10
-              sta     dp:.tiny (_Dp+4)
-              stz     dp:.tiny (_Dp+6)
-              jsl     long:_UDivMod32
+5$:           jsl     long:bmHundredths
               ldy     ##2
               jsr     .kbank bmFrac
               lda     ##.word0 txBMhz
@@ -2648,12 +2641,12 @@ bmFontShade:  sta     dp:.tiny (_Dp+6)
 ;;; CARD: play keeps the AppleTalk/IRQ setting that the owner made in the card's
 ;;; control panel. The card then runs slow while interrupts are masked.
 ;;; bmTwStart is the first call of bmAccelOff and runs with a TransWarp GS only:
-;;; the page gets its seventh row. A build with no MUSIC VOLUME row has no place
+;;; the page gets its eighth row. A build with no MUSIC VOLUME row has no place
 ;;; for it. bmTwPlay puts the card in its play state. The caller prepares the
 ;;; firmware call as bmAccelOff does; the RTL of the firmware routine returns to it.
 bmTwStart:
 #if MUSIC_MENU
-              lda     ##7
+              lda     ##8
               sta     long:(menuNum + MENU_VIDEO)
 #endif
 bmTwPlay:     lda     long:VW_TWIRQ
@@ -3091,23 +3084,23 @@ uiLCore:      .asciz  "CORE"
 ; INPUT starts with five items; installProbe exposes its sixth J13 row
 ; only on supported ROMs. Parallel item/label/kind tables include that row.
 menuNum:      .word   6, 5, 8, 5, 11, 8
-; View, gamma, volume and wall/grate choices share a page. With a
+; View, gamma, volume and texture choices share a page. With a
 ; TransWarp GS the page has TWGS SLOW IRQ as its last row (bmTwStart).
 #if MUSIC_MENU
-              .word   6, 2, 5
+              .word   7, 2, 5
 #else
-              .word   5, 1, 5
+              .word   6, 1, 5
 #endif
-menuItems:    .word   0, 12, 22, 38, 48, 70, 86, 90, 100
+menuItems:    .word   0, 12, 22, 38, 48, 70, 86, 92, 102
 menuX:        .word   97, 48, 112, 60, 48, 112, 60, 60, 60
-menuY:        .word   64, 63, 25, 48, 24, 25, 44, 48, 48
-menuLine:     .word   16, 16, 13, 18, 16, 13, 20, 28, 20
+menuY:        .word   64, 63, 25, 48, 24, 25, 42, 48, 48
+menuLine:     .word   16, 16, 13, 18, 16, 13, 18, 28, 20
 menuPrev:     .word   0xffff, MENU_MAIN, MENU_MAIN, MENU_MAIN, MENU_INPUT
               .word   MENU_MAIN, MENU_OPTIONS, MENU_OPTIONS, MENU_OPTIONS
 menuPrevItem: .word   0, 0, 2, 1, 4, 3, 1, 1, 2
 itemStatus:   .word   1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
               .word   2, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
-              .word   1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1
+              .word   1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1
               .word   2                    ; J13 / IIe KEYBOARD
 itemLump:     .word   L_NGAME, L_OPTION, L_LOADG, L_SAVEG, L_QUITG, L_QUITG
               .word   L_JKILL, L_JKILL+2, L_JKILL+4, L_JKILL+6, L_JKILL+8
@@ -3117,7 +3110,7 @@ itemLump:     .word   L_NGAME, L_OPTION, L_LOADG, L_SAVEG, L_QUITG, L_QUITG
               .word   0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff
               .word   0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff
               .word   0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0xffff
-              .word   0xffff, 0xffff, 0xffff
+              .word   0xffff, 0xffff, 0xffff, 0xffff
 uiTitles:     .word   0, 0, 0, .word0 uiOptions, 0, 0, .word0 uiVideo
               .word   .word0 uiSound, .word0 uiInput
 uiLabels:     .word   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
@@ -3125,19 +3118,20 @@ uiLabels:     .word   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
               .word   .word0 txBench, .word0 txSaveSet, 0, 0
               .word   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
               .word   .word0 uiLView, .word0 uiGamma, .word0 uiSfx
-              .word   .word0 uiSolid, .word0 uiGrates, .word0 uiMusic, .word0 uiTwirq
+              .word   .word0 uiSolid, .word0 uiPlanes, .word0 uiGrates, .word0 uiMusic, .word0 uiTwirq
               .word   .word0 uiRun, .word0 uiMouse
               .word   .word0 uiSpeed, .word0 uiMove, .word0 uiKeys
               .word   .word0 j13MenuLabel
 uiKinds:      .word   0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
               .word   4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-              .word   0, 0, 0, 0, 0, 20, 28, 36, 52, 56, 40, 44, 8, 12, 32, 16, 0
+              .word   0, 0, 0, 0, 0, 20, 28, 36, 52, 60, 56, 40, 44, 8, 12, 32, 16, 0
               .word   48
+              .section j13ui, text
 uiValues:     .long   0, showMessages, _g_alwaysRun, iigs_mouseon
 ; Unused kind 24 keeps the reserved detailimg fragment linked.
               .long   iigs_mousemove, VW_SIZE, menuDetailPad, _g_gamma
               .long   iigs_mousespeed, snd_SfxVolume, snd_MusicVolume, VW_TWIRQ
-              .long   j13Enabled, solidOn, grateMode
+              .long   j13Enabled, solidOn, grateMode, planeOn
 uiOptions:    .asciz  "OPTIONS"
 uiMessages:   .asciz  "MESSAGES"
 uiVideo:      .asciz  "DISPLAY & SOUND"
@@ -3177,6 +3171,20 @@ menuDraw:     .word   .word0 drawMain, .word0 drawNewGame, .word0 drawLoad
 #include "j13label.inc"
 
               .section speedcode, text
+;;; Round kHz to hundredths of a MHz. Carry the rounding add into
+;;; the high word and keep X:A intact for bmFrac.
+bmHundredths: lda     long:VW_BKHZ
+              clc
+              adc     ##5
+              sta     dp:.tiny _Dp
+              lda     long:(VW_BKHZ+2)
+              adc     ##0
+              sta     dp:.tiny (_Dp+2)
+              lda     ##10
+              sta     dp:.tiny (_Dp+4)
+              stz     dp:.tiny (_Dp+6)
+              jmp     long:_UDivMod32
+
 ;;; A/X/Y16 in; P restored. Both measurements run with IRQs masked because
 ;;; they share the DOC ports. _Dp[0..7] hold measurement/division operands;
 ;;; A/X/Y are scratch. VW_BQ holds the first Q = 2^24 * ramp steps / passes.
@@ -3222,6 +3230,9 @@ bmClockMeasure:
               ror     dp:.tiny (_Dp+4)
               lsr     dp:.tiny (_Dp+6)
               ror     dp:.tiny (_Dp+4)
+              lda     dp:.tiny (_Dp+4)     ; a delta below 4 became zero
+              ora     dp:.tiny (_Dp+6)
+              beq     8$
               lda     ##(BM_AS_KHZ & 0xffff)
               sta     dp:.tiny _Dp
               lda     ##(BM_AS_KHZ >> 16)
@@ -3235,7 +3246,10 @@ bmClockMeasure:
               jsl     long:_UDivMod32
               bra     9$
 8$:           lda     ##0                   ; (no result)
+              ldx     ##0
 9$:           sta     long:VW_BKHZ
+              txa
+              sta     long:(VW_BKHZ+2)
               plp
               rtl
 
@@ -3247,6 +3261,7 @@ bmClockMeasure:
 ;;; The ramp is 1..255 with another 255 in place of 0. Summing byte-wrapped
 ;;; differences includes that hidden step when the next value arrives.
 bmPasses:     sta     dp:.tiny (_Dp+2)      ; the count of a pass
+              stz     dp:.tiny (_Dp+6)      ; high word of the pass count
               sep     #0x20
               jsr     .kbank bmRamp
               sta     dp:.tiny _Dp
@@ -3268,7 +3283,11 @@ bmPasses:     sta     dp:.tiny (_Dp+2)      ; the count of a pass
               dey
               bne     3$
               inx
-              jsr     .kbank bmRamp
+              bne     4$
+              inc     dp:.tiny (_Dp+6)      ; short loop can exceed 65535 passes
+              bne     4$
+              inc     dp:.tiny (_Dp+7)
+4$:           jsr     .kbank bmRamp
               cmp     dp:.tiny _Dp
               beq     2$
               pha
@@ -3288,7 +3307,6 @@ bmPasses:     sta     dp:.tiny (_Dp+2)      ; the count of a pass
               sta     dp:.tiny (_Dp+2)
               stz     dp:.tiny _Dp
               stx     dp:.tiny (_Dp+4)
-              stz     dp:.tiny (_Dp+6)
               jsl     long:_UDivMod32
               rts
 

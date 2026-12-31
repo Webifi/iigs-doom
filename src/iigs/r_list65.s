@@ -322,7 +322,7 @@ flush:        phb
               dex
               dex
               bpl     1$
-              jsl     long:flushReplay
+              jsl     long:R_FlushPlanes    ; finish pending planes before recycling records
               ldx     ##(0x2c - 2)
 2$:           lda     long:RL_SAVE,x
               sta     dp:0,x
@@ -6794,6 +6794,8 @@ nrBack3:
 ;;; normal final replay runs after production and needs no extra save.
 ;;; Fuzz replay uses drawer inputs, not these BSP/sprite scratch bytes.
               .section replayguard, text
+              .extern R_FlushPlanes
+              .public flushReplay
 flushReplay:  lda     dp:.tiny RS_SF
               pha
               lda     dp:.tiny RS_SI

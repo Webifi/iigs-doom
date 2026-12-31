@@ -178,6 +178,10 @@ class LevelSets:
         out = list(range(base, base + MAP_LUMPS))
         for nm in (f'SGRID{m}', f'GSVIEW{m}', f'GSFLAT{m}'):
             out.append(w.index(nm))
+        if 'GSPL000' in w.names:
+            flats = w.get(w.index(f'GSFLAT{m}'))
+            n = len(flats) // 3
+            out.extend(struct.unpack(f'<{n}H', flats[n:]))
         return out
 
     def textures(self, m):

@@ -13,6 +13,13 @@
 #if !defined MEMMAP_INC
 #define MEMMAP_INC 1
 
+;;; Bank 00: reuse stage 2 only after boot. Stop before the disk buffers
+;;; at $7800 (m_config65.s, w_level65.s). See r_plane65.s.
+MM_PLANE_MASK .equ    0x006000        ; 11 bands of 160 words
+MM_PLANE_ROWS .equ    0x006dc0        ; 6 arrays of 168 words
+MM_PLANE_OPEN .equ    0x0075a0        ; 168 span starts
+MM_PLANE_DP   .equ    0x007700        ; private direct page for the plane pass
+
 ;;; Bank 06-09: the zone (src/iigs/z_zone65.s).
 MM_ZONE_FIRST .equ    0x06
 MM_ZONE_LAST  .equ    0x09
@@ -49,7 +56,8 @@ MM_WAD_BANK   .equ    0x10
 ;;; Bank 13-21: the tables of whole banks.
 MM_SQL        .equ    0x130000        ; the quarter squares, 4 banks each
 MM_SQH        .equ    0x170000        ;   (src/iigs/m_fixed65.s)
-MM_FSTEP      .equ    0x1b0000        ; 2 banks (src/iigs/m_recip65.s)
+MM_FSTEP      .equ    0x1b0000        ; low scales only (src/iigs/m_recip65.s)
+MM_EXTRA      .equ    0x1c            ; last 4 MB level bank (w_level65.s)
 MM_RECBASE    .equ    0x1d0000        ; the column records (src/iigs/lists.inc)
 MM_RECBANK    .equ    0x1d
 MM_VTXHASH    .equ    0x1d0000        ; used at level load only, before any
