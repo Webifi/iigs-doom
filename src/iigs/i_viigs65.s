@@ -356,8 +356,9 @@ I_ShowDirty:  jsr     .kbank showDirty
 newColors:    lda     .near newpal          ; a new tint
               cmp     ##NO_PALETTE_CHANGE
               beq     1$
-              sta     .near curtint
-              lda     .near picturenum
+              jsl     long:tintBorder       ; store curtint, update border, load picturenum
+              nop                           ; keep the following code in its cache slots
+              nop
               bpl     11$
               jsr     .kbank levelPalettes
 11$:          lda     ##NO_PALETTE_CHANGE
@@ -2037,6 +2038,44 @@ tintSpan:     lda     .near curtint
 1$:           lda     ##32
               rts
 
+;;; The outer hardware border follows the held view tint, only when that
+;;; tint changes. Palettes 6..8 mean at least 33 recent damage after armor;
+;;; lighter hits, pickups and radiation leave it black. Preserve the upper
+;;; bits of $C034, which belong to the clock, and keep all accesses 8-bit.
+;;; Menus hide the flash and restore it with the saved game picture.
+              .section bordercode, text
+BORDER_RED_FIRST .equ 6
+BORDER_RED_END .equ   9
+tintBorder:   sta     .near curtint
+              jsr     .kbank tintBorderColor
+              lda     .near picturenum
+              rtl
+tintMenu:     lda     ##0
+              jsr     .kbank tintBorderColor
+              lda     long:UI_PALON
+              rtl
+tintMenuBack: lda     .near curtint
+              jsr     .kbank tintBorderColor
+              lda     long:UI_VIEWPAL
+              rtl
+
+tintBorderColor:
+              cmp     ##BORDER_RED_FIRST
+              bcc     1$
+              cmp     ##BORDER_RED_END
+              bcs     1$
+              sep     #0x20
+              lda     long:BORDER
+              and     #0xf0
+              ora     #0x01                 ; the IIgs border's dark red
+              bra     2$
+1$:           sep     #0x20
+              lda     long:BORDER
+              and     #0xf0
+2$:           sta     long:BORDER
+              rep     #0x20
+              rts
+
 ;;; The paused screen stays in its original colors. Menus redraw a dark
 ;;; gray copy; closing restores all pixels, row mappings and palettes.
               .section uicode, text
@@ -2068,7 +2107,7 @@ uiDisplay:    lda     long:UI_PALON
 2$:           jmp     long:onlyTics
 
 I_MenuPalette:
-              lda     long:UI_PALON
+              jsl     long:tintMenu
               cmp     ##0x6d70
               bne     0$
               brl     uiDimAll
@@ -2190,7 +2229,7 @@ I_MenuPaletteBack:
               dex
               dex
               bpl     4$
-              lda     long:UI_VIEWPAL
+              jsl     long:tintMenuBack
               sta     .near viewpal
               lda     long:UI_STRIPPAL
               sta     .near strippal
