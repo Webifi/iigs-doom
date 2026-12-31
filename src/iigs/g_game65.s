@@ -981,14 +981,17 @@ slotSave:     lda     long:(settingsFile+SL_PRESENT),x
 
 ;;; ---------------------------------------------------------------------------
 ;;; void G_LoadGame(int16_t slot), G_SaveGame(int16_t slot)   In: C.
+;;; Queue loads until the menu has restored its screen and row mappings.
+;;; Loading inside the menu would let its snapshot overwrite the new level's
+;;; mappings, and the first status redraw would cache the wrong pixel colors.
 ;;; ---------------------------------------------------------------------------
               .public G_LoadGame, G_SaveGame
-G_LoadGame:   sep     #0x20
-              sta     .near savegameslot
-              rep     #0x20
+G_LoadGame:   sta     .near savegameslot
               stz     .near _g_demoplayback
-              jsr     .kbank doLoadGame
+              lda     ##GA_LOADGAME
+              sta     .near _g_gameaction
               rtl
+              .space  1                     ; Keep G_SaveGame at its entry slot.
 G_SaveGame:   sep     #0x20
               sta     .near savegameslot
               rep     #0x20
@@ -998,7 +1001,8 @@ G_SaveGame:   sep     #0x20
 ;;; doLoadGame: G_DoLoadGame: a slot with a save: a new game of its skill
 ;;; and map, with its times, weapons and ammo; the backpack if the ammo
 ;;; maximum is more than the normal one. No save: nothing.
-doLoadGame:   lda     .near savegameslot
+doLoadGame:   stz     .near _g_gameaction   ; consume empty or invalid slots too
+              lda     .near savegameslot
               jsr     .kbank slotOffset
               jsr     .kbank slotSave
               bcc     1$
@@ -1092,7 +1096,7 @@ doSaveGame:   lda     .near savegameslot
               bcc     3$
               jsl     long:G_UpdateSaveGameStrings
               rts
-              .space  12                    ; Keep later farcode at its slots.
+              .space  9                     ; Keep later farcode at its slots.
 
 ;;; ---------------------------------------------------------------------------
 ;;; void G_DeferedInitNew(skill_t skill)  In: C. A new game at the next tic.
