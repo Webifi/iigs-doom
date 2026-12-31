@@ -116,26 +116,16 @@ speedSize:    lda     long:vwStored
 9$:           rtl
 
 ;;; speedTest: A = the size of this machine. The cache gets both loops first.
-;;; The first batch of A starts at the edge of a tic, and B starts where A ends.
 speedTest:    php
               sei
               rep     #0x30
               jsr     .kbank twFast
               jsr     .kbank spBatchA
               jsr     .kbank spBatchB
-              jsl     long:I_GetTime
-              sta     long:spNow
-1$:           jsl     long:I_GetTime
-              cmp     long:spNow
-              beq     1$
-              sta     long:spNow
-              RUN     spBatchA
-              tya
-              sta     long:speedA
-              RUN     spBatchB
-              tya
-              sta     long:speedB
-              lda     long:speedB
+              jsr     .kbank spMeasure
+              bcc     1$
+              jsr     .kbank spMeasure
+1$:           lda     long:speedB
               cmp     ##SP_BMIN
               bcc     3$
               lsr     a                     ; the stores wait when A is below B - B / 8:
@@ -164,6 +154,33 @@ speedTest:    php
               jsr     .kbank twBack
               pla
               plp
+              rts
+
+;;; spMeasure: speedA and speedB. Loop A starts at the edge of a tic, B where A ends.
+;;; Carry set: a loop ran one tic too long. The ramp of the DOC timer has 255 in
+;;; place of 0, so once in 256 tics the time stands still for a tic and then goes
+;;; up by 2 (src/iigs/i_doc65.s). The next measurement is far from that place.
+spMeasure:    jsl     long:I_GetTime
+              sta     long:spNow
+1$:           jsl     long:I_GetTime
+              cmp     long:spNow
+              beq     1$
+              sta     long:spNow
+              RUN     spBatchA
+              tya
+              sta     long:speedA
+              lda     long:spGoal
+              cmp     long:spNow            ; carry clear when the time is past the goal
+              bcc     8$
+              RUN     spBatchB
+              tya
+              sta     long:speedB
+              lda     long:spGoal
+              cmp     long:spNow
+              bcc     8$
+              clc
+              rts
+8$:           sec
               rts
 
 ;;; twFast and twBack: with TWGS SLOW IRQ at CARD the card runs at the motherboard
