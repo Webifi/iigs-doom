@@ -332,13 +332,13 @@ IIGS_InitRecip:
 
 ;;; quotients: the words at X up to the end of the data bank get the
 ;;; quotients q of N / d for d, d + 1, ...: N = q * d + r. In: Y = q,
-;;; RT = d, RV = r. nextQuotient first goes on to d + 1.
+;;; RT = d, RV = r.
 quotients:    tya
               sta     abs:0,x
               inx
               inx
               beq     qDone
-nextQuotient: inc     dp:.tiny RT           ; d + 1
+              inc     dp:.tiny RT           ; d + 1
               sty     dp:.tiny RS
               lda     dp:.tiny RV           ; r - q
               sec
@@ -354,13 +354,13 @@ qDone:        rts
 
 ;;; ---------------------------------------------------------------------------
 ;;; void IIGS_InitFstep(void): FSTEP_TABLE, after IIGS_InitRecip.
-;;; Entry L (the word at FSTEP_TABLE + 2L) is the texture step that fstep
+;;; Entry L (0..32767) at FSTEP_TABLE + 2L is the texture step that fstep
 ;;; of src/iigs/r_seg65.s gives for the scale 0:L. With lz the leading
 ;;; zeros of L and M = L << lz, fstep shifts RECIP_TABLE[M] = (2^31 - 1) / M
 ;;; right by 6 - lz, so for L >= 512 (lz <= 6) the entry is 33554431 / L,
 ;;; one quotient after the other. Below 512, fsSmall does what fstep does.
 ;;; ---------------------------------------------------------------------------
-FSTEP_TABLE   .equ    MM_FSTEP        ; 65536 words in banks $7E and $7F
+FSTEP_TABLE   .equ    MM_FSTEP        ; 32768 words in bank $1B
 
               .public IIGS_InitFstep
 IIGS_InitFstep:
@@ -387,11 +387,8 @@ IIGS_InitFstep:
               ldy     ##65535               ; q
               ldx     ##(2 * 512)
               jsr     .kbank quotients      ; L = 512 .. 32767
-              pea     #(((FSTEP_TABLE >> 16) + 1) * 0x0101)
-              plb
-              plb
-              ldx     ##0
-              jsr     .kbank nextQuotient   ; L = 32768 .. 65535
+              ;; For L >= 32768 the renderer uses RECIP_TABLE[L] >> 6.
+              ;; Bank $1C now holds level data.
               plb
               rtl
 

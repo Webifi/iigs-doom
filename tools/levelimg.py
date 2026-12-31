@@ -769,8 +769,10 @@ def build(lumps, sets_of, walls_of, srcdir, cache=None, raw=False, groups=None, 
             # $FFE0+i selects a song; $FFFC chunks decode it; $FFFB loads it.
             for i in songs_for(k):
                 stage = (0x2a + nbanks) * BANK if k < nmapsets else 0x3e0000
-                if k < nmapsets and stage + len(songs[i][1]) > 0x3e0000:
-                    raise ValueError(f'map {k+1}: song staging exceeds $3E0000')
+                # Map songs use the tail of the window before the wall
+                # columns. Boot and picture sets use $3E separately.
+                if stage + len(songs[i][1]) > 0x400000:
+                    raise ValueError(f'set {k+1}: song staging exceeds the level window')
                 ents.append((0xffe0 + i, stage, 0, 0))
                 for ci, (pos, enc, israw) in enumerate(songs[i][2]):
                     if i == cached:

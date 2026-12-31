@@ -6,7 +6,8 @@
 ;;;            $0A00 (WPAGE of src/iigs/r_seg65.s), stack $0B00-$3FFF (the
 ;;;            game tic from $1B6F down, LOGIC_SP of src/iigs/p_think65.s),
 ;;;            bank 0 code $4000-$5FFF (the hot game logic: P_TryMove,
-;;;            P_CheckSight, P_RunThinkers), loader at $6000, the disk calls
+;;;            P_CheckSight, P_RunThinkers), loader at $6000 (plane scratch
+;;;            at $6000-$77FF after boot, disk buffers at $7800), disk calls
 ;;;            and the variables of the level loader $8000-$8FFF
 ;;;            (src/iigs/w_level65.s), the game interrupt and the music
 ;;;            player at $DC00 (src/iigs/irq65.s); its immutable load image
@@ -196,7 +197,10 @@
     ;; their near calls and DBR-relative state accesses require that bank.
     (memory J13Pump (address (#x0486d0 . #x0488ff))
             (section (j13pump #x0486d0)))
-    (memory Code5a (address (#x050000 . #x0508ff))
+    ;; Leave room for data_init_table. The plane tables need no initial data.
+    (memory PlaneRows (address (#x050100 . #x0508ff))
+            (section planerows))
+    (memory Code5a (address (#x050000 . #x0500ff))
             (section farcode data_init_table cfar far))
     (memory Code5b (address (#x050900 . #x050aff))
             (section coldcode))
@@ -225,7 +229,7 @@
     ;; own run ends at onecold ($05EC00), so this sits in the free tail of
     ;; the same bank: the decoder's jsr still reaches it.
     (memory ProgCode (address (#x05753e . #x0588ff))
-            (section progcode))
+            (section progcode (planecode #x057b00)))
     (memory Code5g (address (#x058900 . #x05927f))
             (section coldcode))
     ;; Sprite and masked-wall stride for the 1/4 and 1/3 views. Cold: once

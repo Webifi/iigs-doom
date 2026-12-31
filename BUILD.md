@@ -21,9 +21,31 @@ This builds the game and writes the disk images to `build/`:
 - `doom-hd.po`: one bootable ProDOS hard disk volume
 - `doom-scsi.hda`: the same volume with an Apple partition map, for SCSI
 
-The music comes from `data/music`; the build does not need a SoundFont. A clean
-build matches the release images byte for byte (set `SOURCE_DATE_EPOCH` only to
-stamp a private build). `make clean` removes the build output.
+For an emulator that expects an HDV, copy `build/doom-hd.po` to `build/doom-hd.hdv`.
+The two files have the same format. This build includes the new sector textures
+and starts with them off. To start with them on, enable Floors & Ceilings and
+choose Save Settings on a writable copy of the volume.
+
+The music comes from `data/music`. The build needs no SoundFont. `make clean`
+removes the build output.
+
+## IIgs regression checks
+
+After building, run the following with the ref816 test machine and its
+`make_image.py` loader helper.
+
+```sh
+python3 tools/test_planes.py /path/to/ref816 /path/to/make_image.py
+```
+
+The test calls the assembled MHz conversion at the 16-bit boundary, saves the
+menu option on a copy of the disk, compares both modes at all six view sizes
+and loads E1M1 through E1M9 with 4 MB and 8 MB. It checks the bank 0
+scratch layout and compares the sprite mask with every opaque post in
+all six views and the opening of DEMO3. It checks that the plane pass
+leaves those screen bytes untouched. It writes screenshots under
+`build/plane-test/`. It starts at the game's entry point and uses scripted
+map changes. It does not test a full playthrough or physical hardware.
 
 ## Options
 

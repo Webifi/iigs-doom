@@ -159,7 +159,15 @@ changeSolid:  lda     long:solidOn
               jsl     long:solidReapply
               rts
 
-;;; A16: read settings bytes 24 (solid walls) and 25 (grate mode).
+              .public uiPlanes, planeOn, changePlanes
+uiPlanes:     .asciz  "FLOORS & CEILINGS"
+planeOn:      .word   0
+changePlanes: lda     long:planeOn
+              eor     ##1
+              sta     long:planeOn
+              rts
+
+;;; A16: read settings bytes 24-26 (walls, grates, floors and ceilings).
 ;;; The loader clears invalid files; absent options are zero in older
 ;;; files. Accept only solidOn = 1 and grateMode = 0..2, else default to
 ;;; textured walls/original grates. Call targets are installed separately.
@@ -175,12 +183,20 @@ solidLoad:    lda     long:(settingsFile+24)
               bcc     2$
               lda     ##0
 2$:           sta     long:grateMode
+              lda     long:(settingsFile+26)
+              and     ##0x00ff
+              cmp     ##1
+              beq     3$
+              lda     ##0
+3$:           sta     long:planeOn
               rtl
-;;; A8: store both option bytes before collect computes the checksum.
+;;; A8: store the option bytes before collect computes the checksum.
 solidCollect: lda     long:solidOn
               sta     long:(settingsFile+24)
               lda     long:grateMode
               sta     long:(settingsFile+25)
+              lda     long:planeOn
+              sta     long:(settingsFile+26)
               rtl
 
 solidReapply: php

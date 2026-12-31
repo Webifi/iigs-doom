@@ -13,8 +13,9 @@
 ;;;        moves, the detail (0 high, 1 low), the view size (VW_SIZE), the
 ;;;        TWGS SLOW IRQ (VW_TWIRQ: 0 OFF, 1 CARD; 0 in older files)
 ;;;        J13 gameplay input (0 OFF, 1 ON; 0 in older files),
-;;;        simplified walls (1 means Wall Textures OFF; byte 24), and grates
-;;;        (0 original, 1 bars, 2 none; byte 25)
+;;;        simplified walls (1 means Wall Textures OFF; byte 24), grates
+;;;        (0 original, 1 bars, 2 none; byte 25), and textured floors and
+;;;        ceilings (1 on, 0 off; byte 26)
 ;;;        (1 byte each)
 ;;;   32   the Doom key of each ADB key code 0-127 (NOKEY: none)
 ;;;   160  the saved games (F_SLOTS, src/iigs/g_game65.s)

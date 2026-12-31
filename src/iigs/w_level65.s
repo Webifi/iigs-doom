@@ -3,7 +3,7 @@
 ;;; Each map, the title picture and the intermission pictures are a set of
 ;;; lumps (tools/levelimg.py) that the game puts into the level window when
 ;;; it needs them: the banks MM_WINDOW..$3F of src/iigs/memmap.inc, then the
-;;; extra RAM banks that the loader found ($0E-$0F, $40-$6F). The lumps come
+;;; extra banks ($0E-$0F, $1C, then RAM above the store). The lumps come
 ;;; in units, compressed (tools/b1.py), from the store: in RAM from $40:0000
 ;;; when the loader loaded it (the 8 MB mode), else from the disks. Both put
 ;;; the same bytes at the same offsets of the window banks, so the frames
@@ -184,6 +184,8 @@ W_InitLevels:
 5$:           inc     a
               cmp     ##0x10
               bcc     4$
+              lda     ##MM_EXTRA            ; former upper half of MM_FSTEP
+              jsr     .kbank addWin
               lda     long:(LV_EXT+EX_MODE) ; from $40, after the store in RAM,
               and     ##0x00ff              ;   up to the songs (the banks
               beq     6$                    ;   below $70: a ZipGS caches them)
@@ -546,13 +548,10 @@ W_LevelDone:  jsl     long:R_LevelLists     ; covered ranges, then automap cache
 ;;; against 135 ms around it), made at the load: the other texture of each
 ;;; switch that has columns (switchlist of src/iigs/p_switch65.s: off and
 ;;; on in pairs), the 3 slime frames when one has (P_UpdateSpecials of
-;;; src/iigs/p_spec65.s). Each only while the column memory is in the
-;;; first MORE_BANKS banks of the window: a texture adds less than a bank,
-;;; so the 24th bank of a 4 MB window stays free at the load (E1M3 needs
-;;; 22.97 banks without these textures, 23.48 with all of them). The first
-;;; banks of the window are the same on every IIgs: 4 MB = 8 MB.
+;;; src/iigs/p_spec65.s). Preload within the same 25 banks on both RAM
+;;; sizes. E1M3 uses the most space (24.35 banks with all alternates).
 NUMSW2        .equ    38              ; (switchlist: the texture numbers)
-MORE_BANKS    .equ    22
+MORE_BANKS    .equ    25
 moreColumns:  lda     ##0
 1$:           pha                           ; 4 * the pair
               tax

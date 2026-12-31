@@ -1752,20 +1752,25 @@ ceilSky:      rep     #0x20
 ;;; has the same bytes, its rows are on the screen: the record gets only the
 ;;; other rows (ceilFill raises W_CT, floorFill lowers W_FCR), or there is
 ;;; no record. The span of this frame (stamp W_FSC) takes its place.
+              .extern planeOn, R_PlaneCeil, R_PlaneFloor
 ceilFill:     lda     dp:W_SKY              ; a sky ceiling: skyColumn
               bne     ceilSky
-              lda     dp:W_CT               ; the top span?
+              lda     long:planeOn          ; reduced views enter at ceilFill+4
+              beq     1$
+              jsl     long:R_PlaneCeil
+              bcs     oneSkip
+1$:           lda     dp:W_CT               ; the top span?
               cmp     dp:W_TOPR
               bne     fillCeil
               lda     long:FS_STAMP,x       ; the top span of the frame before,
               cmp     dp:W_FSP              ;   with the same bytes?
-              bne     5$
+              bne     newCeiling
               lda     long:FS_EVEN,x
               cmp     dp:W_CEILW
-              bne     5$
+              bne     newCeiling
               lda     long:FS_ODD,x
               cmp     dp:(W_CEILW+1)
-              bne     5$
+              bne     newCeiling
               lda     long:FS_ROW,x         ; its end: the rows above it show
               cmp     dp:W_CB1
               bcs     4$                    ; (all the rows: no record)
@@ -1779,8 +1784,8 @@ ceilFill:     lda     dp:W_SKY              ; a sky ceiling: skyColumn
               sta     long:FS_ROW,x
               lda     dp:W_FSC
               sta     long:FS_STAMP,x
-              rts
-5$:           lda     dp:W_CB1              ; a new top span
+oneSkip:      rts
+newCeiling:   lda     dp:W_CB1              ; a new top span
               sta     long:FS_ROW,x
               lda     dp:W_CEILW
               sta     long:FS_EVEN,x
@@ -1791,7 +1796,14 @@ ceilFill:     lda     dp:W_SKY              ; a sky ceiling: skyColumn
 fillCeil:     PLANEFILL W_CEILW, W_CT, W_CB1
 
 
-floorFill:    lda     dp:W_FCR              ; the bottom span?
+floorFill:    lda     dp:W_FCR              ; the first four bytes are view patches
+              cmp     dp:W_BOTR
+              lda     long:planeOn
+              beq     1$
+              jsl     long:R_PlaneFloor
+              bcc     1$
+              rts
+1$:           lda     dp:W_FCR
               cmp     dp:W_BOTR
               bne     fillFloor
               lda     long:(FS_STAMP+1),x   ; the bottom span of the frame
@@ -1964,7 +1976,7 @@ SH_TC1        .equ    . + 1                 ; (the half view: 4)
               adc     dp:W_UDI              ;   tcStep)
 tcStep:       sta     dp:W_TEXCOL
 
-              ;; the step: FSTEP_TABLE[scale] when the high word is 0
+              ;; Steps below 1.0 come from FSTEP or the normalized reciprocal.
 tcScale:      lda     dp:(W_SC+2)
               bne     c17Scale40
               lda     dp:W_SC
@@ -1978,7 +1990,13 @@ c17Scale50:          sta     dp:.tiny DC_FSTEP
 ;;; per seg selects RTS or JMP to the sole tier, without a per-column test.
 c17Return     .equ    .
               .byte   0x60, 0, .byte1 (drawMid+7)
-c17Scale31:          lda     long:(FSTEP_TABLE+0x10000),x
+c17Scale31:   lda     long:RECIP_TABLE,x        ; scale >= $8000: already normalized
+              lsr     a
+              lsr     a
+              lsr     a
+              lsr     a
+              lsr     a
+              lsr     a                     ; floor((2^31 - 1) / scale) >> 6
               bra     c17Scale50
 c17Scale40:          jsl     long:fstepHigh
               bra     c17Scale50
@@ -2626,7 +2644,7 @@ v07nextT:     cpx     dp:W_XS
 ;;; Round the scale to 1/256 and reuse FSTEP_TABLE at scale / 128, then
 ;;; divide its result by 128. Over 1.0..64.0 the error is at most one
 ;;; fracstep unit (1/512 texel per screen row); lighting is unchanged.
-;;; texCol uses the table directly below 1.0. Keep the general reciprocal
+;;; texCol uses the table directly below 0.5. Keep the general reciprocal
 ;;; path for high words above 64, outside the renderer's scale range.
 fstepHigh:    cmp     ##0x40                ; 64.0 is the renderer's scale clamp
               bcc     fsTable
@@ -4043,8 +4061,6 @@ finetangentTable_part_4:
               .public v07topCall, v15topCall, v07botCall, v15botCall
 
               .public oneSkip
-
-oneSkip        .equ    (ceilFill + 70) ; unchanged instruction site
 
 ONE_TC        .equ    (texCol + 6) ; unchanged instruction site
 
