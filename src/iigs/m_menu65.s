@@ -2463,15 +2463,7 @@ bmDone:       lda     long:VW_BENCH
 4$:           lda     ##.word0 txBTw
 41$:          ldx     ##.word2 txBZip
               jsr     .kbank bmStr
-5$:           lda     long:VW_BKHZ          ; (kHz + 5) / 10: x.xx MHz
-              clc
-              adc     ##5
-              sta     dp:.tiny _Dp
-              stz     dp:.tiny (_Dp+2)
-              lda     ##10
-              sta     dp:.tiny (_Dp+4)
-              stz     dp:.tiny (_Dp+6)
-              jsl     long:_UDivMod32
+5$:           jsl     long:bmHundredths
               ldy     ##2
               jsr     .kbank bmFrac
               lda     ##.word0 txBMhz
@@ -3177,6 +3169,20 @@ menuDraw:     .word   .word0 drawMain, .word0 drawNewGame, .word0 drawLoad
 #include "j13label.inc"
 
               .section speedcode, text
+;;; Round kHz to hundredths of a MHz. Carry the rounding add into
+;;; the high word and keep X:A intact for bmFrac.
+bmHundredths: lda     long:VW_BKHZ
+              clc
+              adc     ##5
+              sta     dp:.tiny _Dp
+              lda     long:(VW_BKHZ+2)
+              adc     ##0
+              sta     dp:.tiny (_Dp+2)
+              lda     ##10
+              sta     dp:.tiny (_Dp+4)
+              stz     dp:.tiny (_Dp+6)
+              jmp     long:_UDivMod32
+
 ;;; A/X/Y16 in; P restored. Both measurements run with IRQs masked because
 ;;; they share the DOC ports. _Dp[0..7] hold measurement/division operands;
 ;;; A/X/Y are scratch. VW_BQ holds the first Q = 2^24 * ramp steps / passes.
@@ -3222,6 +3228,9 @@ bmClockMeasure:
               ror     dp:.tiny (_Dp+4)
               lsr     dp:.tiny (_Dp+6)
               ror     dp:.tiny (_Dp+4)
+              lda     dp:.tiny (_Dp+4)     ; a delta below 4 became zero
+              ora     dp:.tiny (_Dp+6)
+              beq     8$
               lda     ##(BM_AS_KHZ & 0xffff)
               sta     dp:.tiny _Dp
               lda     ##(BM_AS_KHZ >> 16)
@@ -3235,7 +3244,10 @@ bmClockMeasure:
               jsl     long:_UDivMod32
               bra     9$
 8$:           lda     ##0                   ; (no result)
+              ldx     ##0
 9$:           sta     long:VW_BKHZ
+              txa
+              sta     long:(VW_BKHZ+2)
               plp
               rtl
 
@@ -3247,6 +3259,7 @@ bmClockMeasure:
 ;;; The ramp is 1..255 with another 255 in place of 0. Summing byte-wrapped
 ;;; differences includes that hidden step when the next value arrives.
 bmPasses:     sta     dp:.tiny (_Dp+2)      ; the count of a pass
+              stz     dp:.tiny (_Dp+6)      ; high word of the pass count
               sep     #0x20
               jsr     .kbank bmRamp
               sta     dp:.tiny _Dp
@@ -3268,7 +3281,11 @@ bmPasses:     sta     dp:.tiny (_Dp+2)      ; the count of a pass
               dey
               bne     3$
               inx
-              jsr     .kbank bmRamp
+              bne     4$
+              inc     dp:.tiny (_Dp+6)      ; short loop can exceed 65535 passes
+              bne     4$
+              inc     dp:.tiny (_Dp+7)
+4$:           jsr     .kbank bmRamp
               cmp     dp:.tiny _Dp
               beq     2$
               pha
@@ -3288,7 +3305,6 @@ bmPasses:     sta     dp:.tiny (_Dp+2)      ; the count of a pass
               sta     dp:.tiny (_Dp+2)
               stz     dp:.tiny _Dp
               stx     dp:.tiny (_Dp+4)
-              stz     dp:.tiny (_Dp+6)
               jsl     long:_UDivMod32
               rts
 
